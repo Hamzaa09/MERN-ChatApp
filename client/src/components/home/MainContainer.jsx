@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { IoSendSharp } from "react-icons/io5";
 import { useDispatch, useSelector } from "react-redux";
 import {
@@ -10,44 +10,100 @@ import { IoIosArrowBack } from "react-icons/io";
 import ChatsLoader from "../loaders/ChatsLoader";
 import { MdOutlineEmojiEmotions } from "react-icons/md";
 import EmojiPicker from "emoji-picker-react";
-import { LuCheckCheck, LuImagePlus } from "react-icons/lu";
+import { LuCheck, LuCheckCheck, LuImagePlus } from "react-icons/lu";
 import { ImagePage } from "./ImagePage";
-import { LuCheck } from "react-icons/lu";
+
+const shortMonths = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+const timeConverter = (date) =>
+  date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+
+const getDate = (date) => {
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+
+  if (date.toDateString() === today.toDateString()) return "Today";
+  if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
+
+  const label = `${shortMonths[date.getMonth()]}-${String(date.getDate()).padStart(2, "0")}`;
+  return date.getFullYear() !== today.getFullYear()
+    ? `${label}-${date.getFullYear()}`
+    : label;
+};
 
 const MainContainer = ({ onBack }) => {
   const { selectedUserState, userProfile } = useSelector(
     (state) => state.userReducer
   );
-  const { messages, msgLoading } = useSelector((state) => state.messageReducer);
+  const { messages, msgLoading, nextCursor, hasMore, loadingOlder } =
+    useSelector((state) => state.messageReducer);
   const dispatch = useDispatch();
 
   const [emoji, setEmoji] = useState(false);
   const [message, setMessage] = useState("");
   const [images, setImages] = useState([]);
-  const [show, setShow] = useState(false);
-  const shortMonths = [
-    "Jan",
-    "Feb",
-    "Mar",
-    "Apr",
-    "May",
-    "Jun",
-    "Jul",
-    "Aug",
-    "Sep",
-    "Oct",
-    "Nov",
-    "Dec",
-  ];
+  const [viewImages, setViewImages] = useState([]);
+
+  const boxRef = useRef(null);
+  const prevHeightRef = useRef(null);
+
+  const allMessages = messages?.filter(
+    (msg) =>
+      (msg.senderId === userProfile?._id &&
+        msg.receiverId === selectedUserState?._id) ||
+      (msg.senderId === selectedUserState?._id &&
+        msg.receiverId === userProfile?._id)
+  );
 
   useEffect(() => {
     if (selectedUserState?._id) {
-      dispatch(getMsgThunk({ receiverId: selectedUserState?._id }));
+      prevHeightRef.current = null;
+      dispatch(getMsgThunk({ receiverId: selectedUserState._id }));
     }
-  }, [selectedUserState]);
+  }, [selectedUserState?._id]);
+
+
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    if (!box) return;
+
+    if (prevHeightRef.current !== null) {
+      box.scrollTop += box.scrollHeight - prevHeightRef.current;
+      prevHeightRef.current = null;
+    } else {
+      box.scrollTop = box.scrollHeight;
+    }
+  }, [messages]);
+
+  const loadOlder = () => {
+    if (!boxRef.current || !hasMore || loadingOlder || !nextCursor) return;
+
+    prevHeightRef.current = boxRef.current.scrollHeight;
+    dispatch(
+      getMsgThunk({ receiverId: selectedUserState._id, pointer: nextCursor })
+    )
+      .unwrap()
+      .catch(() => {
+        prevHeightRef.current = null;
+      });
+  };
+
+  const handleScroll = (e) => {
+    if (e.currentTarget.scrollTop < 50) loadOlder();
+  };
 
   const handleMsg = () => {
-    dispatch(sendMsgThunk({ receiverId: selectedUserState?._id, message }));
+    if (!message.trim()) return;
+    dispatch(
+      sendMsgThunk({
+        receiverId: selectedUserState?._id,
+        message: message.trim(),
+      })
+    );
     setMessage("");
   };
 
@@ -56,97 +112,35 @@ const MainContainer = ({ onBack }) => {
     setImages([]);
   };
 
-  // scroller for messages
-
-  const messageRef = useRef(null);
-
-  useEffect(() => {
-    if (messageRef.current) {
-      messageRef.current?.scrollIntoView({ behavior: "smooth" });
-    }
-  }, [messages]);
-
-  // time converter
-  const timeConverter = (msg) => {
-    const time = msg.split("T")[1].split(".")[0];
-
-    var hrs = parseInt(time.split(":")[0]);
-    var mins = time.split(":")[1];
-    var day = time.split(":")[2];
-
-    return `${hrs + 5}:${mins}`;
-  };
-
-  const getDate = (msg) => {
-    let msgDate = msg.split("T")[0];
-    let elseDate =
-      shortMonths[msg.split("T")[0].split("-")[1] - 1] +
-      "-" +
-      msg.split("T")[0].split("-")[2];
-    let currentDate = new Date();
-    let yesterdayDate = new Date();
-    yesterdayDate.setDate(currentDate.getDate() - 1);
-
-    let currentFormattedDate = setDateFormat(currentDate);
-    let yesterdayFormattedDate = setDateFormat(yesterdayDate);
-
-    if (msgDate === currentFormattedDate) {
-      return "Today";
-    } else if (msgDate === yesterdayFormattedDate) {
-      return "Yesterday";
-    } else {
-      return elseDate;
-    }
-  };
-
-  const setDateFormat = (date) => {
-    const day = date.getDate() > 9 ? date.getDate() : "0" + date.getDate();
-    const month =
-      date.getMonth() + 1 > 9
-        ? date.getMonth() + 1
-        : "0" + (date.getMonth() + 1);
-    const year = date.getFullYear();
-
-    const finalDate = year + "-" + month + "-" + day;
-
-    return finalDate;
-  };
-
-  //handling image upload
   const handleImageUpload = (e) => {
-    const file = Array.from(e.target.files);
-
-    const updatedImages = [...images, ...file];
-    setImages(updatedImages);
+    const files = Array.from(e.target.files);
+    setImages([...images, ...files]);
+    e.target.value = ""; // wahi file dobara chunne par bhi chale
   };
 
   const handleSingleRemove = (index) => {
-    const updatedImages = images.filter((_, i) => i !== index);
-    setImages(updatedImages);
+    setImages(images.filter((_, i) => i !== index));
   };
 
-  const handleAllRemove = () => {
-    setImages([]);
-  };
+  const handleAllRemove = () => setImages([]);
 
-  const handleImageShow = (images) => {
-    setShow(true);
-    setImages(images);
-  };
+  const previewImages = images.length ? images : viewImages;
+  const isViewing = images.length === 0 && viewImages.length > 0;
+
   return (
     <>
       {selectedUserState ? (
-        images.length ? (
+        previewImages.length ? (
           <ImagePage
-            show={show}
-            images={images}
+            show={isViewing}
+            images={previewImages}
             handleSingleRemove={handleSingleRemove}
-            handleAllRemove={handleAllRemove}
+            handleAllRemove={isViewing ? () => setViewImages([]) : handleAllRemove}
             handleImg={handleImg}
           />
         ) : (
           <div className="flex flex-col h-screen ">
-            {/* header  */}
+            {/* header */}
             <div className="w-full flex items-center justify-between pt-2 pb-5 mb-4 mt-5 px-5 border-1 border-[#1D232A] border-b-[#ffffff96]">
               <IoIosArrowBack
                 onClick={onBack}
@@ -171,84 +165,83 @@ const MainContainer = ({ onBack }) => {
 
             {/* conversation */}
             <div
-              className={`relative p-5 h-full ${
-                msgLoading ? "overflow-y-hidden" : "overflow-y-auto"
-              }`}
+              ref={boxRef}
+              onScroll={handleScroll}
+              className={`relative p-5 h-full ${msgLoading ? "overflow-y-hidden" : "overflow-y-auto"
+                }`}
               onClick={() => setEmoji(false)}
             >
               {msgLoading ? (
                 <ChatsLoader />
               ) : (
-                messages?.map((msg, index) => (
-                  <div
-                    ref={messageRef}
-                    key={index}
-                    className={
-                      userProfile?._id === messages?.[index].senderId
-                        ? "chat chat-end"
-                        : "chat chat-start"
-                    }
-                  >
-                    {msg.images.length > 0 && (
-                      <div
-                        onClick={() => handleImageShow(msg.images)}
-                        className="relative chat-bubble  hover:cursor-pointer"
-                      >
-                        {msg.images.length > 1 && (
-                          <span className="absolute left-0 top-0 flex justify-center items-center bg-black/50 h-full w-full z-10 text-2xl">
-                            <span>+{msg.images.length}</span>
-                          </span>
-                        )}
-                        <img
-                          className="w-70 h-90"
-                          src={msg.images[0]}
-                          alt="img"
-                        />
-                      </div>
-                    )}
+                <>
+                  {loadingOlder && (
+                    <p className="text-center text-sm opacity-50">Loading...</p>
+                  )}
 
-                    {/* kisi aur user k pass live chat me msg jane se rokne ka code */}
-                    {((msg.senderId === userProfile._id &&
-                      msg.receiverId === selectedUserState._id) ||
-                      (msg.senderId === selectedUserState._id &&
-                        msg.receiverId === userProfile._id)) == true && (
-                      <>
-                        <div className="chat-bubble">{msg.message}</div>
-
+                  {allMessages?.map((msg) => (
+                    <div
+                      key={msg._id}
+                      className={
+                        userProfile?._id === msg.senderId
+                          ? "chat chat-end"
+                          : "chat chat-start"
+                      }
+                    >
+                      {msg.images?.length > 0 && (
                         <div
-                          className={
-                            userProfile?._id === messages?.[index].senderId
-                              ? "chat-footer opacity-50 flex"
-                              : "chat-footer opacity-50 flex flex-row-reverse"
-                          }
+                          onClick={() => setViewImages(msg.images)}
+                          className="relative chat-bubble hover:cursor-pointer"
                         >
-                          <time className="text-xs opacity-50">
-                            {getDate(messages?.[index].createdAt) +
-                              ", " +
-                              timeConverter(messages?.[index].createdAt)}
-                          </time>
-
-                          <div>
-                            <p className="flex justify-center items-center text-lg">
-                              {msg.status == "sent" && <LuCheck />}
-                            </p>
-                            <p className="flex justify-center items-center text-lg">
-                              {msg.status == "delivered" && <LuCheckCheck />}
-                            </p>
-                            <p className="flex justify-center items-center text-lg text-blue-400">
-                              {msg.status == "seen" && <LuCheckCheck />}
-                            </p>
-                            {/* <p>{msg.status && msg.status}</p> */}
-                          </div>
+                          {msg.images.length > 1 && (
+                            <span className="absolute left-0 top-0 flex justify-center items-center bg-black/50 h-full w-full z-10 text-2xl">
+                              <span>+{msg.images.length}</span>
+                            </span>
+                          )}
+                          <img
+                            className="w-70 h-90"
+                            src={msg.images[0]}
+                            alt="img"
+                          />
                         </div>
-                      </>
-                    )}
-                  </div>
-                ))
+                      )}
+
+                      {msg.message && (
+                        <div className="chat-bubble">{msg.message}</div>
+                      )}
+
+                      <div
+                        className={
+                          userProfile?._id === msg.senderId
+                            ? "chat-footer opacity-50 flex"
+                            : "chat-footer opacity-50 flex flex-row-reverse"
+                        }
+                      >
+                        <time className="text-xs opacity-50">
+                          {getDate(new Date(msg.createdAt)) +
+                            ", " +
+                            timeConverter(new Date(msg.createdAt))}
+                        </time>
+
+                        <div>
+                          <p className="flex justify-center items-center text-lg">
+                            {msg.status == "sent" && <LuCheck />}
+                          </p>
+                          <p className="flex justify-center items-center text-lg">
+                            {msg.status == "delivered" && <LuCheckCheck />}
+                          </p>
+                          <p className="flex justify-center items-center text-lg text-blue-400">
+                            {msg.status == "seen" && <LuCheckCheck />}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </>
               )}
             </div>
 
-            {/* info send Controllers  */}
+            {/* send controllers */}
             {emoji && (
               <div className="absolute bottom-20 left-2 lg:left-20 md:left-10">
                 <EmojiPicker
@@ -271,6 +264,7 @@ const MainContainer = ({ onBack }) => {
                   type="text"
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && handleMsg()}
                   placeholder="Type here"
                   className="text-[18px]"
                 />
@@ -302,18 +296,16 @@ const MainContainer = ({ onBack }) => {
           </div>
         )
       ) : (
-        <>
-          <div className="text-gray-300 h-[90vh] flex flex-col justify-center items-center">
-            <div>
-              <h1 className="font-bold text-xl text-center mb-2">
-                Wellcome to Chat Up!
-              </h1>
-              <p className="text-lg">
-                Select the user from the left Sidebar to start Chat.
-              </p>
-            </div>
+        <div className="text-gray-300 h-[90vh] flex flex-col justify-center items-center">
+          <div>
+            <h1 className="font-bold text-xl text-center mb-2">
+              Wellcome to Chat Up!
+            </h1>
+            <p className="text-lg">
+              Select the user from the left Sidebar to start Chat.
+            </p>
           </div>
-        </>
+        </div>
       )}
     </>
   );

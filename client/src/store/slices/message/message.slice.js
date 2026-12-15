@@ -5,6 +5,9 @@ const initialState = {
   messages: null,
   pendingMsgs: [],
   msgLoading: false,
+  nextCursor: null,
+  hasMore: false,
+  loadingOlder: false,
 };
 
 export const messageSlice = createSlice({
@@ -22,7 +25,7 @@ export const messageSlice = createSlice({
       if (!state.messages) return;
 
       state.messages = state.messages.map((msg) =>
-        msg._id == msgID ? { ...msg, status } : msg
+        msg._id == msgID ? { ...msg, status } : msg,
       );
     },
 
@@ -44,17 +47,27 @@ export const messageSlice = createSlice({
   extraReducers: (builder) => {
     // get msg
     builder.addCase(getMsgThunk.pending, (state, action) => {
-      state.msgLoading = true;
+      if (action.meta.arg.pointer) state.loadingOlder = true;
+      else state.msgLoading = true;
     });
 
     builder.addCase(getMsgThunk.fulfilled, (state, action) => {
-      state.buttonLoading = false;
+      const { messages, hasMore, nextCursor } = action.payload?.response;
+
+      if (action.meta.arg.pointer) {
+        state.messages = [...messages, ...(state.messages ?? [])];
+      } else {
+        state.messages = messages;
+      }
+
+      state.hasMore = hasMore;
+      state.nextCursor = nextCursor;
+      state.loadingOlder = false;
       state.msgLoading = false;
-      state.messages = action.payload?.response?.conversation?.messages;
     });
 
     builder.addCase(getMsgThunk.rejected, (state, action) => {
-      state.buttonLoading = false;
+      state.loadingOlder = false;
       state.msgLoading = false;
     });
 

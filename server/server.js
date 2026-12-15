@@ -41,4 +41,4 @@ server.listen(PORT, () => {
   console.log(`listening on http://localhost:${PORT}`);
 });
 
-// export default app // if deployed on vercel;
+export default app // if deployed on vercel;

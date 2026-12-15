@@ -1,8 +1,6 @@
-import { Socket } from "dgram";
 import express from "express";
-import http, { createServer } from "http";
+import { createServer } from "http";
 import { Server } from "socket.io";
-import { resourceLimits } from "worker_threads";
 import dotenv from "dotenv";
 import messageModel from "../models/message.model.js";
 
