@@ -37,8 +37,8 @@ app.use("/api/v1/message", messageRouter);
 
 app.use(errorMiddleware);
 
-// server.listen(PORT, () => {
-//   console.log(`listening on http://localhost:${PORT}`);
-// });
+server.listen(PORT, () => {
+  console.log(`listening on http://localhost:${PORT}`);
+});
 
 export default app // if deployed on vercel;
